@@ -396,3 +396,12 @@ The reply echoes this policy, measured `source_channel_order`, actual output
 empty array). Clients validate the entire relationship and reject a missing echo,
 conflicting hints, invented silence or changed speaker positions. Existing
 TrueHD/MLP negotiation, strict timing, rate and precision remain unchanged.
+
+### TrueHD side-surround 5.1 padding
+
+The optional `truehd-side-5.1-to-7.1-silence-v1` capability is negotiated through
+`start.output.layout_policy` for `input.codec = "truehd"`. The input hint is
+null or `FL,FR,FC,LFE,SL,SR`. The decoder independently verifies those speakers.
+The FLAC output keeps every source sample at its original speaker position and
+fills BL and BR with exact zero. The reply echoes the policy, measured source
+order, output speaker order and silent channels. No DTS startup policy applies.

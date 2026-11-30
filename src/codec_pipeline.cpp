@@ -27,8 +27,9 @@ CodecPipeline::CodecPipeline(const Json& s, int threads, int cap,
         const auto& policy = s.at("output").at("layout_policy");
         carrier_dts = policy == "dts-flac-carrier-v2";
         compatible_dts = carrier_dts || policy == "dts-native-or-side-7.1-v1";
-        require(compatible_dts || policy == "dts-side-5.1-to-7.1-silence-v1", "unsupported_format");
-        require(name == "dts", "unsupported_format");
+        const bool truehd_padding = policy == "truehd-side-5.1-to-7.1-silence-v1";
+        require(truehd_padding || compatible_dts || policy == "dts-side-5.1-to-7.1-silence-v1", "unsupported_format");
+        require(name == (truehd_padding ? "truehd" : "dts"), "unsupported_format");
         if (!compatible_dts) require(input.at("channel_order_hint").is_null() || input.at("channel_order_hint") == Json({"FL","FR","FC","LFE","SL","SR"}), "unsupported_format");
         pad_side = !compatible_dts;
     }
@@ -166,7 +167,7 @@ void CodecPipeline::open_encoder(AVFrame* frame) {
         {"time_base", {{"num", 1}, {"den", encoder->sample_rate}}}, {"extradata_base64", base64({encoder->extradata, 34})},
         {"source_profile", profile}, {"object_metadata_preserved", false}};
     if (pad_side || compatible_dts) {
-        format["layout_policy"] = carrier_dts ? "dts-flac-carrier-v2" : compatible_dts ? "dts-native-or-side-7.1-v1" : "dts-side-5.1-to-7.1-silence-v1";
+        format["layout_policy"] = start.at("output").at("layout_policy");
         format["source_channel_order"] = channels;
         format["silent_channels"] = pad_side ? Json({"BL","BR"}) : pad_stereo_lfe ? Json({"FC","BL","BR","SL","SR"}) : Json::array();
     }

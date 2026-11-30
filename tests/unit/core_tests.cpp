@@ -80,7 +80,7 @@ static std::vector<Packet> generate(AVCodecID id, int channels, int rate) {
     enc->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
     enc->sample_fmt = id == AV_CODEC_ID_DTS ? AV_SAMPLE_FMT_S32 : AV_SAMPLE_FMT_S32P;
     av_channel_layout_default(&enc->ch_layout, channels);
-    if (id == AV_CODEC_ID_DTS && channels == 6) { av_channel_layout_uninit(&enc->ch_layout); av_channel_layout_from_mask(&enc->ch_layout, AV_CH_LAYOUT_5POINT1); }
+    if ((id == AV_CODEC_ID_DTS || id == AV_CODEC_ID_TRUEHD) && channels == 6) { av_channel_layout_uninit(&enc->ch_layout); av_channel_layout_from_mask(&enc->ch_layout, AV_CH_LAYOUT_5POINT1); }
     if (id == AV_CODEC_ID_MLP && channels == 6) { av_channel_layout_uninit(&enc->ch_layout); av_channel_layout_from_mask(&enc->ch_layout, AV_CH_LAYOUT_5POINT1_BACK); }
     test(avcodec_open2(enc.get(), codec, nullptr) >= 0);
     std::vector<Packet> packets;
@@ -205,8 +205,9 @@ static void roundtrip(AVCodecID id, const char* codec, int channels, int rate, c
     if (automatic) start["output"]["layout_policy"] = (variant == "carrier" || variant == "startup") ? "dts-flac-carrier-v2" : "dts-native-or-side-7.1-v1";
     if (variant == "startup") start["output"]["startup_policy"]="dts-initial-xll-preroll-v1";
     if (padded && !automatic) {
-        test(id == AV_CODEC_ID_DTS && channels == 6);
-        start["output"]["layout_policy"] = "dts-side-5.1-to-7.1-silence-v1";
+        const bool truehd = id == AV_CODEC_ID_TRUEHD;
+        test((truehd || id == AV_CODEC_ID_DTS) && channels == 6);
+        start["output"]["layout_policy"] = truehd ? "truehd-side-5.1-to-7.1-silence-v1" : "dts-side-5.1-to-7.1-silence-v1";
         start["input"]["channel_order_hint"] = Json({"FL","FR","FC","LFE","SL","SR"});
         for (const Json& bad : {Json("unknown-policy"), Json(true), Json(nullptr)}) {
             auto invalid = start; invalid["output"]["layout_policy"] = bad;
@@ -216,10 +217,10 @@ static void roundtrip(AVCodecID id, const char* codec, int channels, int rate, c
             auto invalid = start; invalid["input"]["channel_order_hint"] = bad;
             rejects([&] {CodecPipeline rejected(invalid,1,65536,[](auto){},[](auto){});}, "unsupported_format");
         }
-        auto wrong_codec = start; wrong_codec["input"]["codec"] = "truehd";
+        auto wrong_codec = start; wrong_codec["input"]["codec"] = truehd ? "dts" : "truehd";
         rejects([&] {CodecPipeline rejected(wrong_codec,1,65536,[](auto){},[](auto){});}, "unsupported_format");
         CodecPipeline mismatch(start,1,65536,[](auto){},[](auto){});
-        auto stereo = generate(AV_CODEC_ID_DTS,2,rate);
+        auto stereo = generate(id,2,rate);
         rejects([&] {for(const auto& p:stereo)mismatch.submit(p);}, "unsupported_format");
         auto unknown_hint=start;unknown_hint["input"]["channel_order_hint"]=nullptr;
         CodecPipeline unknown_mismatch(unknown_hint,1,65536,[](auto){},[](auto){});
@@ -359,10 +360,11 @@ static Json validate_remote(const Json& value) {
     const auto policy=start.at("output").value("layout_policy", "");
     const bool automatic=policy=="dts-native-or-side-7.1-v1" || policy=="dts-flac-carrier-v2";
     const bool padded21=policy=="dts-flac-carrier-v2" && source_format.at("channel_order")==Json({"FL","FR","LFE"});
-    const bool padded = policy == "dts-side-5.1-to-7.1-silence-v1" || (automatic && source_format.at("channel_order")==Json({"FL","FR","FC","LFE","SL","SR"}));
+    const bool truehd_padded = policy == "truehd-side-5.1-to-7.1-silence-v1";
+    const bool padded = truehd_padded || policy == "dts-side-5.1-to-7.1-silence-v1" || (automatic && source_format.at("channel_order")==Json({"FL","FR","FC","LFE","SL","SR"}));
     if (automatic) test(name=="dts" && format.at("layout_policy")==policy && format.at("source_channel_order")==source_format.at("channel_order") && format.at("silent_channels")==(padded ? Json({"BL","BR"}) : padded21 ? Json({"FC","BL","BR","SL","SR"}) : Json::array()));
     if (padded) {
-        test(name == "dts" && source_format.at("channel_order") == Json({"FL","FR","FC","LFE","SL","SR"}));
+        test(name == (truehd_padded ? "truehd" : "dts") && source_format.at("channel_order") == Json({"FL","FR","FC","LFE","SL","SR"}));
         test(format.at("layout_policy") == start.at("output").at("layout_policy") && format.at("source_channel_order") == source_format.at("channel_order") && format.at("silent_channels") == Json({"BL","BR"}));
         reference = padded_reference(reference);
     }
@@ -391,7 +393,7 @@ static Json validate_remote(const Json& value) {
         {"first_pts", end.at("first_pts")}, {"end_pts_exclusive", end.at("end_pts_exclusive")},
         {"reference_pcm_sha256", pcm_hash(reference)}, {"output_pcm_sha256", pcm_hash(actual)}, {"physical_acceptance", false}};
     if (padded || padded21) {
-        proof["criterion_id"] = padded21 ? "external_audio.dts21_carrier.pcm.v1" : "external_audio.dts_side51_padding.pcm.v1";
+        proof["criterion_id"] = truehd_padded ? "external_audio.truehd_side51_padding.pcm.v1" : padded21 ? "external_audio.dts21_carrier.pcm.v1" : "external_audio.dts_side51_padding.pcm.v1";
         proof["layout_policy"] = format.at("layout_policy");
         proof["source_channel_order"] = source_format.at("channel_order");
         proof["silent_channels"] = format.at("silent_channels");
@@ -520,6 +522,7 @@ int main(int argc, char** argv) {
     try {
         test(argc == 2 || argc == 3); if (argc == 3) { export_dir = argv[2]; std::filesystem::create_directories(export_dir); } pure(argv[1]); CodecPipeline::selfcheck();
         roundtrip(AV_CODEC_ID_TRUEHD, "truehd", 2, 48000);
+        roundtrip(AV_CODEC_ID_TRUEHD, "truehd", 6, 48000, "side-padding");
         roundtrip(AV_CODEC_ID_MLP, "mlp", 2, 96000);
         roundtrip(AV_CODEC_ID_DTS, "dts", 2, 48000);
         roundtrip(AV_CODEC_ID_DTS, "dts", 6, 48000);

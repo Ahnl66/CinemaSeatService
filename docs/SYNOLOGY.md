@@ -1,6 +1,6 @@
 # Install on a Synology NAS
 
-Use Container Manager to build and run CinemaSeat Audio Decoder 0.1.6 on the NAS.
+Use Container Manager to build and run CinemaSeat Audio Decoder 0.1.8 on the NAS.
 
 1. Save the raw [docker-compose.yml](../docker/synology/docker-compose.yml)
    and [Dockerfile](../docker/synology/Dockerfile) from GitHub. Upload both

@@ -1,3 +1,10 @@
+# CinemaSeat Audio Decoder 0.1.8 — 2026-12-01
+
+- Support TrueHD 5.1(side) playback in CinemaSeat Standard through the negotiated FLAC 7.1 output policy.
+- Preserve all six input channels and fill the two rear channels with silence.
+
+[Install from the 0.1.8 release](https://github.com/Ahnl66/CinemaSeatService/releases/tag/v0.1.8) or [build the macOS app](macOS/CinemaSeatDecoder/README.md).
+
 # CinemaSeat Audio Decoder 0.1.6 — 2026-11-05
 
 - Added CinemaSeat Decoder 0.1.1 for macOS. Opening the app starts the decoder and puts a waveform icon in the menu bar. Its English panel shows the address, uptime, service version and four live decoding sessions. **Stop and Quit** shuts down the service.

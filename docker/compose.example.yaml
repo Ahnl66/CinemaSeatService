@@ -1,6 +1,6 @@
 services:
   audio-decoder:
-    image: cinemaseat-audio-decoder:0.1.6
+    image: cinemaseat-audio-decoder:0.1.8
     build:
       context: ..
       dockerfile: docker/Dockerfile
